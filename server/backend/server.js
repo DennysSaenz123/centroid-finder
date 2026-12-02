@@ -59,6 +59,7 @@ app.post('/api/videos', upload.single('video'), (req, res) => {
 });
 
 const jobs = new Map();
+const processing = new Set(); // currently running jobs
 
 app.use(express.urlencoded({ extended:true }));
 
@@ -166,17 +167,20 @@ app.post('/process/:filename', async (req, res) => {
         });
  
         jobs.set(jobId, { status: 'processing' });
+        processing.add(filename);
  
         // unreference so the child never keeps the server's event loop alive
         child.unref();
  
         // exit/error events still fire while the server is running
         child.on('error', err => {
+            processing.delete(filename);
             console.error(err);
             jobs.set(jobId, { status: 'error', error: `Error processing video: ${err.message}` });
         });
  
         child.on('exit', async (code, signal) => {
+            processing.delete(filename);
             if (code !== 0) {
                 const reason = signal ? `terminated by ${signal}` : `exited with code ${code}`;
                 jobs.set(jobId, { status: 'error', error: `Error processing video: ${reason}` });
