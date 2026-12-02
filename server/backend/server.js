@@ -215,6 +215,30 @@ app.get('/process/:jobId/status', (req, res) => {
     }
 });
 
+// DELETE /api/videos/:filename -> removes the video and its result CSV
+app.delete('/api/videos/:filename', async (req, res) => {
+    const filename = path.basename(req.params.filename); // block path tricks
+    if (!VIDEO_EXTENSIONS.includes(path.extname(filename).toLowerCase())) {
+        return res.status(400).json({ error: 'Unsupported video file type.' });
+    }
+    if (processing.has(filename)) {
+        return res.status(409).json({ error: 'Video is being processed. Try again when the job finishes.' });
+    }
+
+    try {
+        await fs.unlink(path.join(VIDEOS_DIR, filename));
+    } catch (err) {
+        if (err.code === 'ENOENT') return res.status(404).json({ error: 'Video not found.' });
+        console.error(err);
+        return res.status(500).json({ error: 'Error deleting video' });
+    }
+
+    // best-effort: remove the result CSV if one exists
+    await fs.rm(path.join(RESULTS_DIR, `${filename}.csv`), { force: true }).catch(console.error);
+
+    res.status(200).json({ deleted: filename });
+});
+
 app.use((err, req, res, next) => {
     if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'File is too large.' });
     res.status(err.status || 500).json({ error: err.message || 'Server error' });
